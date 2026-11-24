@@ -126,7 +126,7 @@ class RelevanceService:
         for i, (p, det_score, det_reason) in enumerate(scored):
             if i in adjustments:
                 llm_score, llm_reason = adjustments[i]
-                # Blend deterministic + LLM (equal weight) for a robust score.
+                # Blend deterministic + LLM (equal weight) for the final score.
                 blended = round((det_score + max(0.0, min(1.0, llm_score))) / 2, 3)
                 reason = llm_reason or det_reason
                 refined.append((p, blended, reason))

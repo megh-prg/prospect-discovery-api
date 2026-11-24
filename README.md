@@ -233,7 +233,7 @@ Pricing and limits below were gathered in early 2026 and should be checked
 against each provider's current pricing page. Speed and accuracy notes are rough
 estimates for this workload, not formal benchmarks.
 
-| | Gemini 2.0 Flash | GPT-4o-mini | Claude 3.5 Haiku |
+| | Gemini Flash-Lite | GPT-4o-mini | Claude 3.5 Haiku |
 |---|---|---|---|
 | Input / 1M tokens | ~$0.10 | ~$0.15 | ~$0.80 |
 | Output / 1M tokens | ~$0.40 | ~$0.60 | ~$4.00 |
@@ -242,10 +242,11 @@ estimates for this workload, not formal benchmarks.
 | JSON output | native JSON mode | native json_object mode | prompted JSON |
 | Free tier | yes | no | no |
 
-I went with Gemini 2.0 Flash. It's the cheapest, has a free tier so the demo
-costs nothing, has a native JSON mode, and a large context window for passing
-search snippets. The work here isn't heavy reasoning, so a fast flash-class
-model is enough.
+I went with Gemini Flash-Lite (set as `gemini-flash-lite-latest`, so it tracks
+the current version instead of breaking when an older one is retired). It's the
+cheapest option, has a free tier so the demo costs nothing, supports a native
+JSON mode, and has a large context window for passing search snippets. The work
+here isn't heavy reasoning, so a fast flash-class model is enough.
 
 Keeping cost down:
 
@@ -262,7 +263,7 @@ Rough numbers per request:
 
 | | |
 |---|---|
-| Model | Gemini 2.0 Flash |
+| Model | Gemini Flash-Lite (`gemini-flash-lite-latest`) |
 | Input tokens | ~3,000 to 6,000 |
 | Output tokens | ~1,000 to 2,000 |
 | LLM cost | under a cent |

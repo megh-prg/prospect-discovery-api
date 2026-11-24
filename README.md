@@ -1,136 +1,108 @@
-# AI Multi-Platform Prospect Discovery API
+# Prospect Discovery API
 
-A **FastAPI** service that turns a natural-language query such as
-*"Football lovers in Washington DC in USA"* into a structured list of **real,
-publicly discoverable prospects** across multiple platforms.
+A FastAPI service that takes a natural-language query like
+`Football lovers in Washington DC in USA` and returns a list of public prospects
+across several platforms as JSON.
 
-It uses an **LLM** to understand the query and judge relevance, and an
-**authorized web-search source** (Google Programmable Search) to discover
-public profiles — then consolidates duplicate profiles into one prospect and
-extracts publicly published contact details.
+It uses an LLM to read the query and judge relevance, and Google Programmable
+Search to find public profiles. Profiles that belong to the same person are
+merged into one record, and public contact details (email, phone, WhatsApp) are
+pulled from the person's own public pages.
 
-> **Responsible-use design.** This project never scrapes gated/authenticated
-> pages, never bypasses platform authentication, and **never fabricates**
-> names, profile links, emails or phone numbers. Every link it returns comes
-> from an authorized search result or a page the prospect published publicly.
-> When a source isn't configured or a platform can't be integrated, it says so
-> in the response instead of inventing data.
+A note on how it works: it does not scrape logged-in or private pages, and it
+does not make up names, links, emails or phone numbers. Everything it returns
+comes from a search result or a page that was already public. If a key is
+missing or a platform can't be searched, the response says so instead of
+inventing data.
 
----
-
-## Table of contents
+## Contents
 
 1. [What it does](#what-it-does)
 2. [Quick start](#quick-start)
-3. [Getting the API keys (both free)](#getting-the-api-keys-both-free)
-4. [API usage](#api-usage)
-5. [Sample response](#sample-response)
-6. [Supported platforms & discovery method](#supported-platforms--discovery-method)
-7. [How it works (pipeline)](#how-it-works-pipeline)
-8. [LLM platform & model research](#llm-platform--model-research)
-9. [Project structure](#project-structure)
-10. [Testing](#testing)
+3. [API keys](#api-keys)
+4. [Using the API](#using-the-api)
+5. [Example response](#example-response)
+6. [Platforms and how each one is searched](#platforms-and-how-each-one-is-searched)
+7. [How the pipeline works](#how-the-pipeline-works)
+8. [LLM comparison and model choice](#llm-comparison-and-model-choice)
+9. [Project layout](#project-layout)
+10. [Tests](#tests)
 11. [Deployment](#deployment)
-12. [Security & responsible use](#security--responsible-use)
-13. [Evaluation-criteria mapping](#evaluation-criteria-mapping)
-
----
+12. [Notes on safety](#notes-on-safety)
 
 ## What it does
 
-- **Section 1 — Query understanding.** An LLM extracts `interest`, `audience`,
-  `location` (city / state / country) and `target_type` from free text. A
-  deterministic fallback parser keeps the service working if no LLM key is set.
-- **Section 2 — Multi-platform discovery.** Independent modules for Google,
-  LinkedIn, X, YouTube, Instagram, Facebook, Threads and WhatsApp discover
-  public profiles via authorized search, each isolated so one platform's
-  failure never breaks the rest.
-- **Section 3 — Consolidation.** Profiles belonging to the same person/business
-  are merged into a single prospect using name + handle identity signals, with
-  guards against merging different people who share a common name.
-- **Section 4 — Public contact discovery.** Emails, phone numbers and WhatsApp
-  click-to-chat links are extracted from a prospect's own public pages, each
-  validated (email format + libphonenumber) and included inside `social_link`.
-- **Section 5 — Relevance & filtering.** Every prospect gets an evidence-based
-  relevance score; prospects are never confirmed on name alone.
-
----
+- Reads the query and pulls out interest, audience, location (city/state/country)
+  and whether you're looking for people or businesses. If no LLM key is set it
+  falls back to a simpler rule-based parser.
+- Searches Google, LinkedIn, X, YouTube, Instagram, Facebook, Threads and
+  WhatsApp for matching public profiles. Each platform is its own module, so if
+  one fails the rest keep working.
+- Merges profiles that look like the same person (same name plus matching
+  handle) into a single prospect, while trying not to merge two different people
+  who happen to share a name.
+- Extracts public email, phone and WhatsApp links from a prospect's own pages,
+  validates them, and puts them in the `social_link` array.
+- Scores each prospect on how well it matches the query and drops the weak ones.
+  It won't mark someone a match on name alone.
 
 ## Quick start
 
-> Requires **Python 3.10+** (developed and tested on 3.14).
+Needs Python 3.10 or newer (built on 3.14).
 
 ```bash
-# 1. Clone and enter the project
-git clone <your-fork-url> ai-prospect-discovery
+git clone <your-repo-url> ai-prospect-discovery
 cd ai-prospect-discovery
 
-# 2. Create a virtual environment
 python -m venv .venv
 # Windows:
 .venv\Scripts\activate
 # macOS / Linux:
 source .venv/bin/activate
 
-# 3. Install dependencies
 pip install -r requirements.txt
 
-# 4. Configure keys
-cp .env.example .env          # then edit .env (see next section)
+cp .env.example .env   # then add your keys
 
-# 5. Run (port 4000, as required)
 uvicorn app.main:app --host 0.0.0.0 --port 4000
-
-# 6. Open the interactive docs
-#    http://localhost:4000/docs
 ```
 
-The API runs **without keys** too — it will parse the query with the fallback
-parser and return an empty prospect list plus a clear warning (it will not
-invent prospects). Add the two free keys below to get live results.
+Open http://localhost:4000/docs for the interactive docs.
 
----
+It runs without keys too. In that case it parses the query and returns an empty
+list with a warning that the search provider isn't set up. It will not invent
+prospects.
 
-## Getting the API keys (both free)
+## API keys
 
-### 1. Gemini (LLM) — free tier
+Two keys are needed for live results, both have a free tier.
 
-1. Go to <https://aistudio.google.com/app/apikey>.
-2. Click **Create API key** (no billing required for the free tier).
-3. Put it in `.env` as `GEMINI_API_KEY=...`.
+Gemini (the LLM):
 
-### 2. Google Programmable Search (discovery) — free 100 queries/day
+1. Go to https://aistudio.google.com/app/apikey
+2. Create a key (no billing needed for the free tier).
+3. Put it in `.env` as `GEMINI_API_KEY`.
 
-1. **Create a search engine:**
-   <https://programmablesearchengine.google.com/controlpanel/all> → **Add** →
-   under *"What to search"* choose **Search the entire web** → create it, then
-   copy the **Search engine ID** (`cx`) into `.env` as `GOOGLE_SEARCH_CX=...`.
-2. **Enable the API + get a key:** in Google Cloud Console enable the
-   *Custom Search API*, create an API key, and put it in `.env` as
-   `GOOGLE_SEARCH_API_KEY=...`.
-   Docs: <https://developers.google.com/custom-search/v1/introduction>
+Google Programmable Search (the discovery source):
 
-To use OpenAI or Anthropic instead of Gemini, set `LLM_PROVIDER=openai` (or
-`anthropic`) and the matching key in `.env`. No code change is needed.
+1. Create a search engine at
+   https://programmablesearchengine.google.com/controlpanel/all, pick
+   "Search the entire web", and copy the engine id into `.env` as
+   `GOOGLE_SEARCH_CX`.
+2. Enable the Custom Search API in Google Cloud Console, make an API key, and
+   put it in `.env` as `GOOGLE_SEARCH_API_KEY`.
 
----
+To use OpenAI or Anthropic instead, set `LLM_PROVIDER=openai` (or `anthropic`)
+and the matching key. No code change needed.
 
-## API usage
-
-### Endpoint
+## Using the API
 
 ```http
 POST http://localhost:4000/prospect-discovery
 Content-Type: application/json
-```
 
-### Request body
-
-```json
 { "query": "Football lovers in Washington DC in USA" }
 ```
-
-### cURL
 
 ```bash
 curl -X POST http://localhost:4000/prospect-discovery \
@@ -138,27 +110,20 @@ curl -X POST http://localhost:4000/prospect-discovery \
   -d '{"query": "Digital marketing agency owners in New York USA"}'
 ```
 
-Other endpoints: `GET /` (service info), `GET /health`, `GET /docs` (Swagger UI).
+Other routes: `GET /` for service info, `GET /health`, `GET /docs`.
 
-### Test queries (from the assessment)
+Test queries from the assignment:
 
-| # | Query |
-|---|-------|
-| 1 | Football lovers in Washington DC in USA |
-| 2 | Digital marketing agency owners in New York USA |
-| 3 | Startup founders in London UK |
-| 4 | Cricket lovers in Ahmedabad India |
-| 5 | Restaurant owners in Dubai UAE |
+1. Football lovers in Washington DC in USA
+2. Digital marketing agency owners in New York USA
+3. Startup founders in London UK
+4. Cricket lovers in Ahmedabad India
+5. Restaurant owners in Dubai UAE
 
----
+## Example response
 
-## Sample response
-
-### Discovery with keys configured (illustrative shape)
-
-The `name`, `location` and `social_link` contract matches the assessment
-exactly; `relevance`, `relevance_reason`, `platform_notes` and `warnings` are
-additive transparency fields.
+With keys set (shape only, links are placeholders since real values depend on
+live search at request time):
 
 ```json
 {
@@ -187,19 +152,12 @@ additive transparency fields.
       "relevance_reason": "location match: washington, dc; interest match: Football; public contact(s) found"
     }
   ],
-  "platform_notes": {
-    "LinkedIn": "3 profile(s) found. Discovered via Google Programmable Search scoped to linkedin.com/in public profiles...",
-    "Instagram": "0 profile(s) found. ...",
-    "WhatsApp": "1 profile(s) found. Public WhatsApp click-to-chat links..."
-  },
+  "platform_notes": { "LinkedIn": "3 profile(s) found. ...", "Instagram": "0 profile(s) found. ..." },
   "warnings": []
 }
 ```
 
-> Links are shown as placeholders here because real results depend on live
-> search data at request time. Run the service with keys to get real values.
-
-### Discovery without keys (verified actual output)
+Without keys (actual output):
 
 ```json
 {
@@ -212,10 +170,7 @@ additive transparency fields.
   },
   "total_prospects": 0,
   "prospects": [],
-  "platform_notes": {
-    "LinkedIn": "skipped: search provider not configured",
-    "...": "..."
-  },
+  "platform_notes": { "LinkedIn": "skipped: search provider not configured" },
   "warnings": [
     "LLM not configured: query understood with the deterministic fallback parser (reduced accuracy).",
     "Search provider not configured (GOOGLE_SEARCH_API_KEY / GOOGLE_SEARCH_CX missing): no live discovery performed. Configure the keys in .env to return real prospects. No prospects are fabricated."
@@ -223,209 +178,160 @@ additive transparency fields.
 }
 ```
 
----
+## Platforms and how each one is searched
 
-## Supported platforms & discovery method
+The assignment asks to document how each platform is handled and to note any
+that can't be integrated directly. None of these networks offer a free public
+profile-search API, and scraping them is against their terms, so discovery goes
+through Google Programmable Search with `site:` filters. Only pages that are
+already public and indexed show up.
 
-Per the assessment's instruction to *"Document any platform that could not be
-integrated and explain the limitation"* — here is exactly how each platform is
-handled and why.
-
-| Platform | Integration method | Notes / limitations |
+| Platform | How it's searched | Notes |
 |---|---|---|
-| **Google** | Google Programmable Search (general web) | Discovery source. Social/aggregator domains are filtered out so results resolve to a prospect's **own website**, surfaced as a `Website` link — not generic search URLs. |
-| **LinkedIn** | Authorized search scoped to `linkedin.com/in/` | No public profile-search API exists and scraping violates LinkedIn ToS, so only public profiles already indexed by the search engine are surfaced. |
-| **X (Twitter)** | Authorized search scoped to `x.com` / `twitter.com` | The X API's free tier has no user-search; posts and reserved paths are filtered, keeping only `/<handle>` profiles. |
-| **YouTube** | Authorized search scoped to channel/handle URLs | The YouTube Data API could be added for richer channel metadata; search covers `/@handle`, `/channel/`, `/c/`, `/user/`. |
-| **Instagram** | Authorized search scoped to `instagram.com` | The Graph API only exposes owned/business accounts, so public search is used. Post/reel paths filtered out. |
-| **Facebook** | Authorized search scoped to `facebook.com` | Graph API requires app review for public data; public vanity/`profile.php`/`/people/` pages are surfaced via search. |
-| **Threads** | Authorized search scoped to `threads.net/@handle` | No public API yet; profiles discovered via search, post URLs excluded. |
-| **WhatsApp** | Public click-to-chat link discovery | WhatsApp has no profile network. Only public `wa.me` / `chat.whatsapp.com` links that owners published are discovered. No messages are sent, no groups joined. |
-| **Email / Phone** | Deterministic extraction from public pages | Pulled from `mailto:`/`tel:` links and page text on a prospect's own site; validated (regex + libphonenumber). Returned inside `social_link`. |
+| Google | General web search | Used as the discovery source. Social and directory domains are filtered out so a result points to the person's own website, returned as a `Website` link, not a raw search URL. |
+| LinkedIn | Search scoped to `linkedin.com/in/` | No public profile-search API; only indexed public profiles. |
+| X (Twitter) | Search scoped to `x.com` / `twitter.com` | Free API tier has no user search. Posts and reserved paths are dropped, keeping `/<handle>` profiles. |
+| YouTube | Search scoped to channel/handle URLs | Covers `/@handle`, `/channel/`, `/c/`, `/user/`. The Data API could be added later for more detail. |
+| Instagram | Search scoped to `instagram.com` | Graph API only covers owned business accounts, so public search is used. Post and reel paths are dropped. |
+| Facebook | Search scoped to `facebook.com` | Graph API needs app review for public data. Vanity, `profile.php` and `/people/` URLs are kept. |
+| Threads | Search scoped to `threads.net/@handle` | No public API yet. Post URLs are dropped. |
+| WhatsApp | Public click-to-chat links | No profile network exists. Only public `wa.me` / `chat.whatsapp.com` links that owners published are picked up. No messages sent, no groups joined. |
+| Email / Phone | Pulled from public pages | Taken from `mailto:` / `tel:` links and page text on the person's own site, then validated. Returned inside `social_link`. |
 
-**Design choice:** a single authorized discovery backend (Google Programmable
-Search with `site:` filters) powers all social platforms. This is ToS-friendly,
-keeps the architecture simple, and is easy to extend — each platform is an
-independent module, and new ones just add a `BasePlatform` subclass to the
+All nine platform names from the assignment are used as given: Google, LinkedIn,
+X, YouTube, Instagram, WhatsApp, Facebook, Email, Threads. There are two extra
+labels: `Website` (the person's own site found through Google, kept separate
+from a raw Google search URL) and `Phone` (the assignment wants phone numbers in
+`social_link` but doesn't give a label, so a `Phone` entry carries a `tel:`
+link).
+
+Adding a new platform is just a new subclass in `app/platforms/` added to the
 registry.
 
-**Platform labels in `social_link`.** All nine assessment-defined names are
-used verbatim (`Google`, `LinkedIn`, `X`, `YouTube`, `Instagram`, `WhatsApp`,
-`Facebook`, `Email`, `Threads`). Two labels are added as deliberate extensions:
-`Website` (a prospect's own site discovered via Google — kept distinct from a
-raw `Google` search URL, per the rule that Google results must resolve to real
-profiles) and `Phone` (Section 4 requires phone numbers inside `social_link`
-but defines no label for them, so a `Phone` entry carries a `tel:` link).
-
----
-
-## How it works (pipeline)
+## How the pipeline works
 
 ```
-User query
-  → Query understanding (LLM, with deterministic fallback)
-  → Per-platform discovery (parallel, failure-isolated, site:-scoped search)
-  → Consolidation (union-find on name + handle identity signals)
-  → Relevance scoring (deterministic evidence + optional LLM refinement)
-  → Public contact extraction (SSRF-guarded fetch of own pages)
-  → Pydantic-validated structured JSON
+query
+  -> understand it (LLM, or rule-based fallback)
+  -> search each platform in parallel, failures isolated
+  -> merge duplicate profiles
+  -> score relevance and filter
+  -> pull public contacts from own pages (with SSRF check)
+  -> validate with Pydantic and return JSON
 ```
 
-Platform discovery runs concurrently with `asyncio.gather`, each platform
-wrapped so a failure/timeout/quota error is logged and reported in
-`platform_notes` rather than failing the request.
+The platform searches run together with `asyncio.gather`. If one times out, hits
+a quota, or errors, it's logged and noted in `platform_notes` and the request
+still returns.
 
----
+## LLM comparison and model choice
 
-## LLM platform & model research
+The model needs to read the query, generate search terms and classify
+relevance, with good JSON output, decent speed and low cost.
 
-**Objective:** accurate query understanding + relevance classification, fast
-response, low cost, reliable structured JSON.
+Pricing and limits below were gathered in early 2026 and should be checked
+against each provider's current pricing page. Speed and accuracy notes are rough
+estimates for this workload, not formal benchmarks.
 
-### A. Platform comparison
-
-> ⚠️ **Pricing/limits below are estimates compiled in early 2026 and should be
-> re-verified against each provider's live pricing page.** Response speed and
-> accuracy notes are *estimates*, not formal benchmarks for this workload.
-
-| Criteria | **Google Gemini 2.0 Flash** | **OpenAI GPT-4o-mini** | **Anthropic Claude 3.5 Haiku** |
+| | Gemini 2.0 Flash | GPT-4o-mini | Claude 3.5 Haiku |
 |---|---|---|---|
-| Input price (/1M tok) | ~$0.10 | ~$0.15 | ~$0.80 |
-| Output price (/1M tok) | ~$0.40 | ~$0.60 | ~$4.00 |
+| Input / 1M tokens | ~$0.10 | ~$0.15 | ~$0.80 |
+| Output / 1M tokens | ~$0.40 | ~$0.60 | ~$4.00 |
 | Context window | ~1,000,000 | ~128,000 | ~200,000 |
-| Response speed | Very fast | Fast | Fast |
-| Structured JSON | Native JSON mode (`responseMimeType`) | Native `json_object` mode | Strong (prompted JSON) |
-| Free tier | **Yes** (generous) | No | No |
-| Query-understanding quality | Strong | Strong | Strong |
-| Suitability here | **Best fit** | Good alternative | Good, higher cost |
+| Speed | very fast | fast | fast |
+| JSON output | native JSON mode | native json_object mode | prompted JSON |
+| Free tier | yes | no | no |
 
-### B. Best model selection — **Google Gemini 2.0 Flash**
+I went with Gemini 2.0 Flash. It's the cheapest, has a free tier so the demo
+costs nothing, has a native JSON mode, and a large context window for passing
+search snippets. The work here isn't heavy reasoning, so a fast flash-class
+model is enough.
 
-Chosen because it combines the **lowest cost**, a **free tier** (so the public
-demo costs nothing), a **native JSON mode** for reliable structured output, and
-a very large context window for passing cleaned search snippets. Query
-understanding and relevance classification here are not reasoning-heavy, so a
-fast "flash"-class model is the right tool.
+Keeping cost down:
 
-### C. Cost optimization (implemented)
+- Everything that can be plain Python is plain Python: URL filtering, email and
+  phone validation, name cleanup and dedup use no tokens.
+- Search results are cached within a request to avoid repeat calls.
+- The LLM relevance pass only looks at prospects that already have some text
+  signal, and trims each one's evidence to about 400 characters.
+- One call for understanding and one batched call for relevance, not one call
+  per prospect.
+- Setting `USE_LLM_RELEVANCE=false` turns the relevance LLM pass off entirely.
 
-- **Deterministic first, LLM second.** URL filtering, email/phone validation,
-  name normalization and dedup are pure Python — zero tokens.
-- **Query-result caching** per request batch avoids duplicate search calls.
-- **Bounded LLM relevance pass** only re-ranks prospects that already have a
-  public-text signal, and truncates evidence to ~400 chars each.
-- **One LLM call for understanding + one batched call for relevance** — not one
-  call per prospect.
-- **`USE_LLM_RELEVANCE=false`** disables the LLM relevance pass entirely for a
-  pure deterministic (free) mode.
+Rough numbers per request:
 
-### D. Final recommendation
-
-| Item | Value |
+| | |
 |---|---|
-| Recommended provider / model | **Google Gemini 2.0 Flash** |
-| Estimated input tokens / request | ~3,000–6,000 (understanding + batched relevance) |
-| Estimated output tokens / request | ~1,000–2,000 |
-| **Estimated LLM cost / request** | **~$0.001–0.002** (sub-cent) |
-| Dominant cost | **Google Search API** (free ≤100 q/day, then ~$5 / 1,000 queries; ~8–11 searches/request) |
-| Expected response time | ~3–8 s (mostly network I/O across platform searches) |
-| Fallback model | OpenAI GPT-4o-mini (set `LLM_PROVIDER=openai`) |
-| Balancing approach | Deterministic validation wherever possible; a cheap flash model only for language understanding + borderline relevance; cache + batch to minimize calls. |
+| Model | Gemini 2.0 Flash |
+| Input tokens | ~3,000 to 6,000 |
+| Output tokens | ~1,000 to 2,000 |
+| LLM cost | under a cent |
+| Main cost | Google Search API (free up to 100/day, then ~$5 per 1,000 queries; ~8-11 searches per request) |
+| Response time | ~3 to 8 seconds, mostly network |
+| Fallback | GPT-4o-mini (`LLM_PROVIDER=openai`) |
 
----
-
-## Project structure
+## Project layout
 
 ```
 ai-prospect-discovery/
-├── app/
-│   ├── main.py                     # FastAPI app, routes, error handling
-│   ├── config.py                   # env-based settings (pydantic-settings)
-│   ├── schemas.py                  # Pydantic request/response models
-│   ├── services/
-│   │   ├── query_service.py        # Section 1: NL query understanding (+fallback)
-│   │   ├── search_service.py       # Google Programmable Search client
-│   │   ├── prospect_service.py     # pipeline orchestrator
-│   │   ├── profile_extractor.py    # Section 4: public contact extraction
-│   │   ├── deduplication_service.py# Section 3: consolidation (union-find)
-│   │   ├── relevance_service.py    # Section 5: relevance scoring/filtering
-│   │   └── llm_service.py          # provider-agnostic LLM (Gemini/OpenAI/Anthropic)
-│   ├── platforms/                  # Section 2: one independent module per platform
-│   │   ├── base.py  google.py  linkedin.py  x_platform.py  youtube.py
-│   │   ├── instagram.py  facebook.py  threads.py  whatsapp.py
-│   └── utils/
-│       ├── validators.py           # URL/SSRF, email & phone validation
-│       └── normalizers.py          # name/handle normalization
-├── tests/
-│   └── test_prospect_discovery.py  # 15 offline unit + API tests
-├── .env.example
-├── .gitignore
-├── requirements.txt
-└── README.md
+  app/
+    main.py                      FastAPI app, routes, error handling
+    config.py                    settings from env vars
+    schemas.py                   request/response models
+    services/
+      query_service.py           query understanding + fallback
+      search_service.py          Google Programmable Search client
+      prospect_service.py        the pipeline
+      profile_extractor.py       public contact extraction
+      deduplication_service.py   merging duplicate profiles
+      relevance_service.py       relevance scoring and filtering
+      llm_service.py             Gemini/OpenAI/Anthropic wrapper
+    platforms/
+      base.py google.py linkedin.py x_platform.py youtube.py
+      instagram.py facebook.py threads.py whatsapp.py
+    utils/
+      validators.py              URL/SSRF, email, phone
+      normalizers.py             name and handle cleanup
+  tests/
+    test_prospect_discovery.py
+  .env.example
+  .gitignore
+  requirements.txt
+  README.md
 ```
 
----
-
-## Testing
+## Tests
 
 ```bash
 pytest -q
 ```
 
-All 15 tests run **fully offline** (no keys, no network) and cover: email/phone
-validation, **SSRF protection**, name/handle normalization, per-platform URL
-filtering, duplicate consolidation (including the "don't merge different people"
-guard), the fallback query parser, relevance scoring, LLM JSON extraction, and
-the API contract — including the rule that a keyless request returns **zero
-fabricated prospects**.
-
----
+The tests run offline, no keys or network. They cover email and phone
+validation, the SSRF check, name and handle cleanup, per-platform URL filtering,
+merging duplicates (including not merging different people), the fallback
+parser, relevance scoring, JSON parsing from the model, and the API itself,
+including that a request with no keys returns zero prospects rather than fake
+ones.
 
 ## Deployment
 
-The app is a standard ASGI service. On **Render / Railway / Fly.io**:
+It's a standard ASGI app. On Render, Railway or Fly.io:
 
-- **Build:** `pip install -r requirements.txt`
-- **Start:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-- **Env vars:** set `GEMINI_API_KEY`, `GOOGLE_SEARCH_API_KEY`,
-  `GOOGLE_SEARCH_CX` (and optionally `LLM_PROVIDER`) in the dashboard — never
-  commit them.
+- Build: `pip install -r requirements.txt`
+- Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- Set `GEMINI_API_KEY`, `GOOGLE_SEARCH_API_KEY`, `GOOGLE_SEARCH_CX` (and
+  `LLM_PROVIDER` if not Gemini) as environment variables. Don't commit them.
 
-Then share: live demo URL, `…/prospect-discovery` endpoint, and `…/docs`.
+## Notes on safety
 
----
-
-## Security & responsible use
-
-- **No fabrication.** Names, links, emails and phones are only ever returned
-  when found via an authorized source; otherwise the field/record is omitted.
-- **Public data only.** No authentication is bypassed and no private/gated
-  profiles are accessed.
-- **SSRF protection.** Every outbound page fetch is validated: only `http(s)`,
-  and hostnames resolving to private/loopback/link-local/reserved IPs
-  (localhost, `127.0.0.1`, `10.*`, `192.168.*`, `169.254.*`, …) are blocked.
-- **Secrets stay out of git.** `.env` is git-ignored; only `.env.example`
-  (keyless) is committed.
-- **Validation.** Emails are regex-checked (with noise-domain filtering) and
-  phone numbers validated with Google's libphonenumber (E.164 output).
-- **Graceful degradation.** Missing keys, quota (HTTP 429), timeouts and
-  per-platform failures produce warnings/notes, not crashes.
-
-This tool is intended for legitimate **B2B lead generation / prospect research**
-on publicly available information, and respects platform terms by discovering
-only through authorized search rather than scraping.
-
----
-
-## Evaluation-criteria mapping
-
-| Criteria (marks) | Where |
-|---|---|
-| NL query understanding (15) | `services/query_service.py` (LLM + fallback) |
-| Multi-platform discovery (25) | `platforms/*`, `services/search_service.py` |
-| Prospect relevance & accuracy (15) | `services/relevance_service.py` (evidence-based) |
-| Duplicate detection & consolidation (10) | `services/deduplication_service.py` |
-| Public profile & contact validation (10) | `services/profile_extractor.py`, `utils/validators.py` |
-| Structured JSON output & API design (10) | `schemas.py`, `main.py` |
-| LLM research & cost optimization (10) | this README + `services/llm_service.py` |
-| Code quality, error handling & docs (5) | throughout, `tests/`, this README |
+- No made-up data. Names, links, emails and phones are only returned when a real
+  source has them.
+- Public data only, no login or gated pages.
+- SSRF check on every outbound page fetch: only http/https, and hostnames that
+  resolve to private, loopback, link-local or reserved IPs (localhost,
+  127.0.0.1, 10.x, 192.168.x, 169.254.x and so on) are blocked.
+- `.env` is git-ignored, only `.env.example` is committed.
+- Emails are regex-checked with a noise-domain filter, phones validated with
+  libphonenumber and returned in E.164.
+- Missing keys, quota limits, timeouts and single-platform failures produce
+  warnings, not crashes.

@@ -1,10 +1,17 @@
-"""Discovery through Google Programmable Search (Custom Search JSON API).
+"""Web discovery layer.
 
-The one discovery source the app uses. The Custom Search API indexes public
-pages across the web, including public profiles on the social networks, and the
-platform modules query it with site: filters. We never scrape or log into those
-sites directly. Free tier is 100 queries a day. Results are cached per request
-to avoid repeat calls.
+The app finds public pages (including public profiles on the social networks)
+through a web search provider, and the platform modules query it with site:
+filters. We never scrape or log into those sites directly. Two providers are
+supported and selected with SEARCH_PROVIDER:
+
+- google_cse: Google Programmable Search (Custom Search JSON API), free tier
+  100 queries a day. Needs GOOGLE_SEARCH_API_KEY and GOOGLE_SEARCH_CX.
+- serpapi:    SerpAPI's Google results endpoint, free tier 100 searches a
+  month. Needs SERPAPI_API_KEY.
+
+Both return the same SearchResult shape, so everything downstream is unchanged.
+Results are cached per request to avoid repeat calls.
 """
 from __future__ import annotations
 
@@ -18,6 +25,7 @@ from app.config import Settings
 logger = logging.getLogger(__name__)
 
 _CSE_ENDPOINT = "https://www.googleapis.com/customsearch/v1"
+_SERPAPI_ENDPOINT = "https://serpapi.com/search.json"
 
 
 @dataclass
@@ -48,11 +56,21 @@ class SearchService:
         if not self.enabled:
             raise SearchError("search provider is not configured")
 
-        num = min(num or self.settings.results_per_platform, 10)  # CSE hard cap = 10
+        num = min(num or self.settings.results_per_platform, 10)
         cache_key = (query, num)
         if cache_key in self._cache:
             return self._cache[cache_key]
 
+        if self.settings.search_provider == "serpapi":
+            results = await self._search_serpapi(query, num)
+        else:
+            results = await self._search_google_cse(query, num)
+
+        self._cache[cache_key] = results
+        return results
+
+    # --- Google Programmable Search ---------------------------------------
+    async def _search_google_cse(self, query: str, num: int) -> list[SearchResult]:
         params = {
             "key": self.settings.google_search_api_key,
             "cx": self.settings.google_search_cx,
@@ -68,22 +86,17 @@ class SearchService:
             # 429 = quota exceeded; surface as empty + warning rather than 500.
             if exc.response.status_code == 429:
                 logger.warning("Google CSE quota exceeded for query %r", query)
-                self._cache[cache_key] = []
                 return []
             raise SearchError(
                 f"search failed ({exc.response.status_code}): {exc.response.text[:200]}"
             ) from exc
         except httpx.HTTPError as exc:
             logger.warning("search request error for %r: %s", query, exc)
-            self._cache[cache_key] = []
             return []
-
-        results = self._parse(resp.json())
-        self._cache[cache_key] = results
-        return results
+        return self._parse_cse(resp.json())
 
     @staticmethod
-    def _parse(payload: dict) -> list[SearchResult]:
+    def _parse_cse(payload: dict) -> list[SearchResult]:
         out: list[SearchResult] = []
         for item in payload.get("items", []) or []:
             pagemap = item.get("pagemap", {}) or {}
@@ -97,6 +110,54 @@ class SearchService:
                     snippet=item.get("snippet", "") or "",
                     display_link=item.get("displayLink", "") or "",
                     metatags=metatags,
+                )
+            )
+        return out
+
+    # --- SerpAPI ----------------------------------------------------------
+    async def _search_serpapi(self, query: str, num: int) -> list[SearchResult]:
+        params = {
+            "engine": self.settings.serpapi_engine,
+            "q": query,
+            "num": num,
+            "api_key": self.settings.serpapi_api_key,
+        }
+        try:
+            resp = await self.client.get(
+                _SERPAPI_ENDPOINT, params=params, timeout=self.settings.http_timeout
+            )
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            # 429 = plan limit reached; treat like an empty result, not a 500.
+            if exc.response.status_code == 429:
+                logger.warning("SerpAPI plan limit reached for query %r", query)
+                return []
+            raise SearchError(
+                f"search failed ({exc.response.status_code}): {exc.response.text[:200]}"
+            ) from exc
+        except httpx.HTTPError as exc:
+            logger.warning("search request error for %r: %s", query, exc)
+            return []
+
+        payload = resp.json()
+        # SerpAPI answers 200 with an "error" field when a search yields nothing
+        # or the request is rejected after billing; keep those soft.
+        if payload.get("error"):
+            logger.warning("SerpAPI returned no results for %r: %s", query, payload["error"])
+            return []
+        return self._parse_serpapi(payload)
+
+    @staticmethod
+    def _parse_serpapi(payload: dict) -> list[SearchResult]:
+        out: list[SearchResult] = []
+        for item in payload.get("organic_results", []) or []:
+            out.append(
+                SearchResult(
+                    title=item.get("title", "") or "",
+                    link=item.get("link", "") or "",
+                    snippet=item.get("snippet", "") or "",
+                    display_link=item.get("displayed_link", "") or "",
+                    metatags={},
                 )
             )
         return out

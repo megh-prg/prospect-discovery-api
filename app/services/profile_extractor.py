@@ -15,12 +15,15 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.config import Settings
+from app.utils.normalizers import normalize_whatsapp_url
 from app.utils.validators import extract_emails, extract_phones, is_safe_public_url
 
 logger = logging.getLogger(__name__)
 
+# Stop at HTML delimiters (quotes, angle brackets) so a link scanned out of raw
+# markup doesn't pick up the closing attribute quote.
 _WA_RE = re.compile(
-    r"https?://(?:wa\.me|api\.whatsapp\.com/send|chat\.whatsapp\.com)/\S+",
+    r"https?://(?:wa\.me|api\.whatsapp\.com/send|chat\.whatsapp\.com)/[^\s\"'<>)]+",
     re.IGNORECASE,
 )
 
@@ -83,7 +86,7 @@ class ContactExtractor:
                 for p in extract_phones(href[4:], region):
                     _add(contacts.phones, p)
             elif _WA_RE.match(href):
-                _add(contacts.whatsapp, href)
+                _add(contacts.whatsapp, normalize_whatsapp_url(href))
 
         # Then scan visible text for additional public emails / phones / wa links.
         text = soup.get_text(" ", strip=True)
@@ -92,7 +95,7 @@ class ContactExtractor:
         for p in extract_phones(text, region):
             _add(contacts.phones, p)
         for m in _WA_RE.findall(html):
-            _add(contacts.whatsapp, m)
+            _add(contacts.whatsapp, normalize_whatsapp_url(m))
 
         return contacts
 

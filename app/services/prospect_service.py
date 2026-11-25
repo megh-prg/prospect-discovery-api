@@ -28,6 +28,7 @@ from app.services.profile_extractor import ContactExtractor
 from app.services.query_service import QueryService
 from app.services.relevance_service import RelevanceService
 from app.services.search_service import SearchService
+from app.utils.normalizers import normalize_whatsapp_url
 
 logger = logging.getLogger(__name__)
 
@@ -65,11 +66,15 @@ class ProspectDiscoveryService:
 
         # 5-7. Multi-platform discovery.
         if not self.search.enabled:
+            provider = self.settings.search_provider
+            missing = (
+                "SERPAPI_API_KEY" if provider == "serpapi"
+                else "GOOGLE_SEARCH_API_KEY / GOOGLE_SEARCH_CX"
+            )
             warnings.append(
-                "Search provider not configured (GOOGLE_SEARCH_API_KEY / "
-                "GOOGLE_SEARCH_CX missing): no live discovery performed. "
-                "Configure the keys in .env to return real prospects. "
-                "No prospects are fabricated."
+                f"Search provider '{provider}' not configured ({missing} "
+                "missing): no live discovery performed. Configure the keys in "
+                ".env to return real prospects. No prospects are fabricated."
             )
             return DiscoveryResponse(
                 success=True,
@@ -142,6 +147,8 @@ class ProspectDiscoveryService:
             website_urls: list[str] = []
 
             for platform, url in cp.links():
+                if platform == Platform.WHATSAPP:
+                    url = normalize_whatsapp_url(url)
                 links.append(SocialLink(platform=platform, link=url, verified=True))
                 if platform in (Platform.WEBSITE, Platform.WHATSAPP):
                     website_urls.append(url)

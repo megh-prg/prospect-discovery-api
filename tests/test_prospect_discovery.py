@@ -186,9 +186,22 @@ def test_empty_query_rejected(client):
     assert resp.status_code == 422
 
 
-def test_discovery_without_keys_returns_no_fabricated_prospects(client):
+def test_discovery_without_keys_returns_no_fabricated_prospects(client, monkeypatch):
     # With no search provider configured, the API must succeed but return an
     # empty prospect list and a clear warning -- never invented prospects.
+    # Force an unconfigured Settings so the test does not depend on a local
+    # .env that may have real keys.
+    import app.main as main_mod
+
+    unconfigured = Settings(
+        gemini_api_key="",
+        openai_api_key="",
+        anthropic_api_key="",
+        google_search_api_key="",
+        google_search_cx="",
+        serpapi_api_key="",
+    )
+    monkeypatch.setattr(main_mod, "get_settings", lambda: unconfigured)
     resp = client.post(
         "/prospect-discovery",
         json={"query": "Football lovers in Washington DC in USA"},

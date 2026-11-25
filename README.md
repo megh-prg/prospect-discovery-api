@@ -83,7 +83,9 @@ Gemini (the LLM):
 2. Create a key (no billing needed for the free tier).
 3. Put it in `.env` as `GEMINI_API_KEY`.
 
-Google Programmable Search (the discovery source):
+Search (the discovery source) - pick one with `SEARCH_PROVIDER`:
+
+Option A, `SEARCH_PROVIDER=google_cse` - Google Programmable Search:
 
 1. Create a search engine at
    https://programmablesearchengine.google.com/controlpanel/all, pick
@@ -91,6 +93,18 @@ Google Programmable Search (the discovery source):
    `GOOGLE_SEARCH_CX`.
 2. Enable the Custom Search API in Google Cloud Console, make an API key, and
    put it in `.env` as `GOOGLE_SEARCH_API_KEY`.
+
+Option B, `SEARCH_PROVIDER=serpapi` - SerpAPI (free 100 searches/month, no
+card):
+
+1. Sign up at https://serpapi.com and copy the key from
+   https://serpapi.com/manage-api-key into `.env` as `SERPAPI_API_KEY`.
+
+Both providers return the same result shape, so nothing downstream changes.
+Google CSE needs an API key and an engine id and is enabled per Google Cloud
+project; SerpAPI needs one key and runs Google search on its own
+infrastructure, which is handy when a Google project cannot get Custom Search
+access.
 
 To use OpenAI or Anthropic instead, set `LLM_PROVIDER=openai` (or `anthropic`)
 and the matching key. No code change needed.
@@ -173,7 +187,7 @@ Without keys (actual output):
   "platform_notes": { "LinkedIn": "skipped: search provider not configured" },
   "warnings": [
     "LLM not configured: query understood with the deterministic fallback parser (reduced accuracy).",
-    "Search provider not configured (GOOGLE_SEARCH_API_KEY / GOOGLE_SEARCH_CX missing): no live discovery performed. Configure the keys in .env to return real prospects. No prospects are fabricated."
+    "Search provider 'google_cse' not configured (GOOGLE_SEARCH_API_KEY / GOOGLE_SEARCH_CX missing): no live discovery performed. Configure the keys in .env to return real prospects. No prospects are fabricated."
   ]
 }
 ```
@@ -281,7 +295,7 @@ ai-prospect-discovery/
     schemas.py                   request/response models
     services/
       query_service.py           query understanding + fallback
-      search_service.py          Google Programmable Search client
+      search_service.py          web search client (Google CSE / SerpAPI)
       prospect_service.py        the pipeline
       profile_extractor.py       public contact extraction
       deduplication_service.py   merging duplicate profiles
@@ -320,8 +334,9 @@ It's a standard ASGI app. On Render, Railway or Fly.io:
 
 - Build: `pip install -r requirements.txt`
 - Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-- Set `GEMINI_API_KEY`, `GOOGLE_SEARCH_API_KEY`, `GOOGLE_SEARCH_CX` (and
-  `LLM_PROVIDER` if not Gemini) as environment variables. Don't commit them.
+- Set `GEMINI_API_KEY`, `SEARCH_PROVIDER`, and the matching search keys
+  (`SERPAPI_API_KEY`, or `GOOGLE_SEARCH_API_KEY` + `GOOGLE_SEARCH_CX`) as
+  environment variables, plus `LLM_PROVIDER` if not Gemini. Don't commit them.
 
 ## Notes on safety
 

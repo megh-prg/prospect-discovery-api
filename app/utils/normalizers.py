@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 
 # Words commonly appended to profile/page titles that are not part of a name.
 _TITLE_NOISE = re.compile(
@@ -66,6 +66,28 @@ def extract_handle(url: str) -> str | None:
         return parts[1].lower()
     # Default: first path segment is usually the handle.
     return parts[0].lstrip("@").lower()
+
+
+def normalize_whatsapp_url(url: str | None) -> str:
+    """Collapse the same WhatsApp contact to one canonical link.
+
+    wa.me and chat.whatsapp.com carry the identity in the path, so query params
+    such as ?lang=xx are display variants and are dropped. api.whatsapp.com
+    keeps its phone number, which lives in the query, so only that is kept.
+    """
+    if not url:
+        return ""
+    url = url.strip().strip("\"'")
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    host = parts.netloc.lower()
+    path = parts.path.rstrip("/")
+    if host == "api.whatsapp.com":
+        phone = [(k, v) for k, v in parse_qsl(parts.query) if k == "phone"]
+        return urlunsplit((parts.scheme, parts.netloc, path, urlencode(phone), ""))
+    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
 
 def clean_whitespace(text: str | None) -> str:

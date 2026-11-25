@@ -33,9 +33,11 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-haiku-4-5"
 
     # ----- Search / discovery provider -----
-    search_provider: Literal["google_cse"] = "google_cse"
+    search_provider: Literal["google_cse", "serpapi"] = "google_cse"
     google_search_api_key: str = ""
     google_search_cx: str = ""
+    serpapi_api_key: str = ""
+    serpapi_engine: str = "google"
 
     # ----- Tunables -----
     results_per_platform: int = 8
@@ -72,6 +74,8 @@ class Settings(BaseSettings):
     @property
     def search_enabled(self) -> bool:
         """True when the discovery/search provider is fully configured."""
+        if self.search_provider == "serpapi":
+            return bool(self.serpapi_api_key)
         return bool(self.google_search_api_key and self.google_search_cx)
 
 

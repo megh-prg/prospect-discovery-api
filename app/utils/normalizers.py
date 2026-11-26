@@ -90,6 +90,33 @@ def normalize_whatsapp_url(url: str | None) -> str:
     return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
 
+# Query params that are display/tracking noise, not part of a profile's identity.
+_NOISE_QUERY = {
+    "lang", "hl", "locale",
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+    "fbclid", "igshid", "igsh", "ref", "ref_src",
+}
+
+
+def link_dedup_key(url: str | None) -> str:
+    """A normalized key for spotting the same link written different ways.
+
+    Lower-cases the host and path, drops the fragment, and strips common
+    tracking / language query params (?lang=, ?utm_*, ?fbclid and so on) so that
+    e.g. x.com/Name and x.com/name?lang=ms collapse to one. Only used for
+    de-duplication; the original link is what gets shown.
+    """
+    if not url:
+        return ""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url.lower()
+    query = [(k, v) for k, v in parse_qsl(parts.query) if k.lower() not in _NOISE_QUERY]
+    path = parts.path.rstrip("/").lower()
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, urlencode(query), ""))
+
+
 def clean_whitespace(text: str | None) -> str:
     if not text:
         return ""

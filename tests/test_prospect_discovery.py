@@ -71,6 +71,22 @@ def test_extract_handle():
     assert normalizers.extract_handle("https://youtube.com/@creator") == "creator"
 
 
+def test_link_dedup_key_collapses_case_and_tracking_params():
+    k = normalizers.link_dedup_key
+    # Same profile, different case + a ?lang= variant -> one key.
+    assert k("https://x.com/WSHFreedom") == k("https://x.com/wshfreedom?lang=ms")
+    # Trailing slash and tracking params don't matter.
+    assert k("https://insta.com/a/") == k("https://insta.com/a?igshid=xyz")
+    # A functional param (not in the noise list) is kept, so these differ.
+    assert k("https://facebook.com/profile.php?id=1") != k("https://facebook.com/profile.php?id=2")
+
+
+def test_normalize_whatsapp_url_drops_lang_variant():
+    n = normalizers.normalize_whatsapp_url
+    assert n("https://wa.me/shop?lang=af") == "https://wa.me/shop"
+    assert n('https://wa.me/shop"') == "https://wa.me/shop"
+
+
 # --------------------------------------------------------------------------- #
 # Platform URL filtering
 # --------------------------------------------------------------------------- #

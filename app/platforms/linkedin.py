@@ -17,7 +17,7 @@ class LinkedInPlatform(BasePlatform):
     platform = Platform.LINKEDIN
     domains = ("linkedin.com",)
     integration_note = (
-        "Discovered via Google Programmable Search scoped to linkedin.com/in "
+        "Discovered via authorized web search scoped to linkedin.com/in "
         "public profiles. No LinkedIn API or scraping is used (ToS-compliant)."
     )
 

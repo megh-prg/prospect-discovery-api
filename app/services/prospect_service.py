@@ -28,7 +28,7 @@ from app.services.profile_extractor import ContactExtractor
 from app.services.query_service import QueryService
 from app.services.relevance_service import RelevanceService
 from app.services.search_service import SearchService
-from app.utils.normalizers import normalize_whatsapp_url
+from app.utils.normalizers import link_dedup_key, normalize_whatsapp_url
 
 logger = logging.getLogger(__name__)
 
@@ -190,7 +190,7 @@ def _dedupe_links(links: list[SocialLink]) -> list[SocialLink]:
     seen: set[tuple[str, str]] = set()
     out: list[SocialLink] = []
     for link in links:
-        key = (link.platform.value, link.link)
+        key = (link.platform.value, link_dedup_key(link.link))
         if key not in seen:
             seen.add(key)
             out.append(link)

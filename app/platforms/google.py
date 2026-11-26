@@ -31,10 +31,10 @@ class GooglePlatform(BasePlatform):
     platform = Platform.WEBSITE
     domains = ()  # no site filter: general web discovery
     integration_note = (
-        "General Google Programmable Search discovery. Social-network and "
+        "General web search discovery. Social-network and "
         "directory/aggregator domains are filtered out so only a prospect's "
         "own website/landing page is kept (surfaced as a Website link), per "
-        "the rule that Google results must resolve to real profiles, not "
+        "the rule that search results must resolve to real profiles, not "
         "generic search URLs."
     )
 

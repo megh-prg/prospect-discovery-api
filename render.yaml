@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: prospect-discovery-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-flash-lite-latest
+      - key: SEARCH_PROVIDER
+        value: serpapi
+      - key: SERPAPI_ENGINE
+        value: google
+      # Secrets: left blank here, filled in the Render dashboard (never committed).
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SERPAPI_API_KEY
+        sync: false

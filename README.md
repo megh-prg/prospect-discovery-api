@@ -330,13 +330,21 @@ ones.
 
 ## Deployment
 
-It's a standard ASGI app. On Render, Railway or Fly.io:
+It's a standard ASGI app. `render.yaml` is included, so on Render you can use
+New > Blueprint, point it at this repo, and it picks up the build/start
+commands and env vars on its own. A `Procfile` is there too for Railway or
+Heroku.
+
+To wire it up by hand on any host:
 
 - Build: `pip install -r requirements.txt`
 - Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
 - Set `GEMINI_API_KEY`, `SEARCH_PROVIDER`, and the matching search keys
   (`SERPAPI_API_KEY`, or `GOOGLE_SEARCH_API_KEY` + `GOOGLE_SEARCH_CX`) as
   environment variables, plus `LLM_PROVIDER` if not Gemini. Don't commit them.
+
+The two keys in `render.yaml` are marked `sync: false`, so Render asks for them
+in the dashboard instead of reading them from the repo.
 
 ## Notes on safety
 

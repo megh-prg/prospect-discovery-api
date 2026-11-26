@@ -46,7 +46,7 @@ app = FastAPI(
     description=(
         "Discovers relevant public prospects across multiple platforms from a "
         "natural-language query, using an LLM for query understanding and "
-        "authorized web search (Google Programmable Search) for discovery. "
+        "authorized web search for discovery. "
         "Returns structured JSON. No private data is accessed and no profiles, "
         "emails or phone numbers are fabricated."
     ),
